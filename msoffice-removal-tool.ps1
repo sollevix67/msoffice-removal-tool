@@ -1,5 +1,5 @@
-#requires -version 2
-#//Requires -RunAsAdministrator
+#requires -version 5
+#Requires -RunAsAdministrator
 
 <#
 .SYNOPSIS
@@ -12,7 +12,7 @@
 .PARAMETER SuppressReboot
   Will supress the reboot after finishing the script.
 .PARAMETER UseSetupRemoval
-  Will use the setup method to remove current Office installations instead of SaRA.
+  Will use the setup method to remove current Office installations instead of Get Help.
 .PARAMETER Force
   Skip user-input.
 .PARAMETER RunAgain
@@ -29,7 +29,7 @@
   Creation Date:  2023-01-18
   Purpose/Change: New company, new luck
 .EXAMPLE
-  .\msoffice-removal-tool.ps1 -InstallOffice365 -SupressReboot
+  .\msoffice-removal-tool.ps1 -InstallOffice365 -SuppressReboot
 #>
 
 #---------------------------------------------------------[Initialisations]--------------------------------------------------------
@@ -42,10 +42,10 @@ Param (
     [int]$SecondsToReboot = 60
 )
 #----------------------------------------------------------[Declarations]----------------------------------------------------------
-$SaRA_URL = "https://aka.ms/SaRA_CommandLineVersionFiles"
+$SaRA_URL = "https://aka.ms/SaRA_EnterpriseVersionFiles"
 $SaRA_ZIP = "$env:TEMP\SaRA.zip"
 $SaRA_DIR = "$env:TEMP\SaRA"
-$SaRA_EXE = "$SaRA_DIR\SaRAcmd.exe"
+$SaRA_EXE = "$SaRA_DIR\GetHelpCmd.exe"
 $Office365Setup_URL = "https://github.com/Admonstrator/msoffice-removal-tool/raw/main/office365-installer"
 #-----------------------------------------------------------[Functions]------------------------------------------------------------
 Function Invoke-OfficeUninstall {
@@ -57,29 +57,40 @@ Function Invoke-OfficeUninstall {
         Invoke-SetupOffice365 "$Office365Setup_URL/purge.xml"
     }
     else {
-        Write-Host "Invoking SaRA method ..."
+        Write-Host "Invoking Get Help method ..."
         Remove-SaRA
-        Write-Host "Downloading most recent SaRA build ..."
+        Write-Host "Downloading the latest Get Help command-line tool ..."
         Invoke-SaRADownload
         Write-Host "Removing Office installations ..."
         Invoke-SaRA 
     }
 }
 Function Invoke-SaRADownload {    
-    Start-BitsTransfer -Source "$SaRA_URL" -Destination "$SaRA_ZIP" 
+    try {
+        Write-Host "Downloading Get Help archive ..."
+        Invoke-WebRequest -Uri "$SaRA_URL" -OutFile "$SaRA_ZIP" -UseBasicParsing -ErrorAction Stop
+    }
+    catch {
+        Write-Error "Get Help download failed: $($_.Exception.Message)"
+        Exit 1
+    }
+
     if (Test-Path "$SaRA_ZIP") {
         Write-Host "Unzipping ..."
-        Expand-Archive -Path "$SaRA_ZIP" -DestinationPath "$SaRA_DIR" -Force
-        if (Test-Path "$SaRA_DIR\DONE") {
-            Move-Item "$SaRA_DIR\DONE\*" "$SaRA_DIR" -Force
-            if (Test-Path "$SaRA_EXE") {
-                Write-Host "SaRA downloaded successfully."
-            }
-            else {
-                Write-Error "Download failed. Program terminated."
-                Exit 1
-            }
+        Expand-Archive -Path "$SaRA_ZIP" -DestinationPath "$SaRA_DIR" -Force -ErrorAction Stop
+        $SaRAExecutable = Get-ChildItem -Path "$SaRA_DIR" -Filter "GetHelpCmd.exe" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($SaRAExecutable) {
+            $script:SaRA_EXE = $SaRAExecutable.FullName
+            Write-Host "Get Help downloaded successfully."
         }
+        else {
+            Write-Error "Download failed. Program terminated."
+            Exit 1
+        }
+    }
+    else {
+        Write-Error "Download failed. Program terminated."
+        Exit 1
     }
 }
 
@@ -109,30 +120,64 @@ Function Stop-OfficeProcess {
 }
 
 Function Invoke-SaRA {
-    $SaRAProcess = Start-Process -FilePath "$SaRA_EXE" -ArgumentList "-S OfficeScrubScenario -AcceptEula -CloseOffice -OfficeVersion All" -Wait -PassThru -NoNewWindow
+    $SaRAProcess = Start-Process -FilePath "$SaRA_EXE" -ArgumentList "-S OfficeScrubScenario -AcceptEula" -Wait -PassThru -NoNewWindow
+    $PostRemovalStage = 4
+    if ($InstallOffice365) {
+        $PostRemovalStage = 2
+    }
+
     switch ($SaRAProcess.ExitCode) {
         0 {
             Write-Host "Uninstall successful!"
-            Set-CurrentStage 2
-            Break
+            Set-CurrentStage $PostRemovalStage
+            return
         }
     
         7 {
             Write-Host "No office installations found."
-            Set-CurrentStage 2
-            Break
+            Set-CurrentStage $PostRemovalStage
+            return
+        }
+
+        68 {
+            Write-Host "No office installations found."
+            Set-CurrentStage $PostRemovalStage
+            return
+        }
+
+        6 {
+            Write-Error "Office applications are running. Close them and run the script again."
+            Exit 1
         }
 
         8 {
             Write-Error "Multiple office installations found. Program need to be run in GUI mode."
-            Set-CurrentStage 4
-            Exit 2
+            Exit 1
         }
 
         9 {
             Write-Error "Uninstall failed! Program need to be run in GUI mode."
-            Set-CurrentStage 4
-            Exit 3
+            Exit 1
+        }
+
+        10 {
+            Write-Error "Get Help must be run as administrator."
+            Exit 1
+        }
+
+        66 {
+            Write-Error "The specified Office version was not found."
+            Exit 1
+        }
+
+        67 {
+            Write-Error "The specified Office version is invalid."
+            Exit 1
+        }
+
+        default {
+            Write-Error "Get Help failed with exit code $($SaRAProcess.ExitCode). Review the diagnostic output above."
+            Exit 1
         }
     }
 }
@@ -140,16 +185,16 @@ Function Invoke-SaRA {
 Function Invoke-SetupOffice365($Office365ConfigFile) {
     if ($Office365ConfigFile -eq "$Office365Setup_URL/purge.xml") {
         Write-Host "Downloading Office365 Installer ..."
-        Start-BitsTransfer -Source "$Office365Setup_URL/setup.exe" -Destination "$SaRA_DIR\setup.exe"
-        Start-BitsTransfer -Source "$Office365ConfigFile" -Destination "$SaRA_DIR\purge.xml"
+        Invoke-WebRequest -Uri "$Office365Setup_URL/setup.exe" -OutFile "$SaRA_DIR\setup.exe" -UseBasicParsing -ErrorAction Stop
+        Invoke-WebRequest -Uri "$Office365ConfigFile" -OutFile "$SaRA_DIR\purge.xml" -UseBasicParsing -ErrorAction Stop
         Write-Host "Executing Office365 Setup ..."
         $OfficeSetup = Start-Process -FilePath "$SaRA_DIR\setup.exe" -ArgumentList "/configure $SaRA_DIR\purge.xml" -Wait -PassThru -NoNewWindow 
     }
     
     if ($InstallOffice365) {
         Write-Host "Downloading Office365 Installer ..."
-        Start-BitsTransfer -Source "$Office365Setup_URL/setup.exe" -Destination "$SaRA_DIR\setup.exe"
-        Start-BitsTransfer -Source "$Office365ConfigFile" -Destination "$SaRA_DIR\config.xml"
+        Invoke-WebRequest -Uri "$Office365Setup_URL/setup.exe" -OutFile "$SaRA_DIR\setup.exe" -UseBasicParsing -ErrorAction Stop
+        Invoke-WebRequest -Uri "$Office365ConfigFile" -OutFile "$SaRA_DIR\config.xml" -UseBasicParsing -ErrorAction Stop
         Write-Host "Executing Office365 Setup ..."
         $OfficeSetup = Start-Process -FilePath "$SaRA_DIR\setup.exe" -ArgumentList "/configure $SaRA_DIR\config.xml" -Wait -PassThru -NoNewWindow 
         switch ($OfficeSetup.ExitCode) {
@@ -221,15 +266,22 @@ if (-not ($RunAgain)) {
             }
 
             2 {
-                Write-Host "Resuming Stage 2: Installing Office 365 ..."
-                Invoke-SetupOffice365 "$Office365Setup_URL/upgrade.xml"
+                if ($InstallOffice365) {
+                    Write-Host "Resuming Stage 2: Installing Office 365 ..."
+                    Invoke-SetupOffice365 "$Office365Setup_URL/upgrade.xml"
+                    Invoke-RebootInSeconds $SecondsToReboot
+                }
+                else {
+                    Write-Host "Office removal is complete; no Office 365 installation was requested."
+                    Set-CurrentStage 4
+                }
                 Remove-SaRA
-                Invoke-RebootInSeconds $SecondsToReboot
             }
 
             3 {
                 Write-Host "Resuming Stage 3: Cleaning up ..."
                 Remove-SaRA
+                Set-CurrentStage 4
             }
 
             4 {

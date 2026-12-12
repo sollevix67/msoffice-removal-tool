@@ -33,7 +33,7 @@ Created by [Aaron Viehl](https://github.com/Admonstrator) for the community.
 ## ✨ Features
 
 - 🚀 **Automatic Removal** – Removes all Office installations from your computer
-- 🔄 **Flexible Methods** – Choose between SaRA or Office365 setup removal
+- 🔄 **Flexible Methods** – Choose between Get Help or Office365 setup removal
 - 📦 **Optional Installation** – Install Office365 after removal if desired
 - 🛡️ **Safe Processing** – Built-in stage mechanism to track progress
 - ⚡ **Flexible Options** – Multiple parameters for customized removal
@@ -70,7 +70,7 @@ The `msoffice-removal-tool.ps1` script supports the following parameters:
 |-----------|-------------|
 | `-InstallOffice365` | The script will try to install the newest Office365 build after removal |
 | `-SuppressReboot` | No reboot will be executed after script is done |
-| `-UseSetupRemoval` | Will use the official Office365 setup instead of SaRA for uninstalling |
+| `-UseSetupRemoval` | Will use the official Office365 setup instead of Get Help for uninstalling |
 | `-RunAgain` | Will skip the stage mechanism - whole script will run again |
 | `-Force` | Non-interactive mode - No user interaction required |
 | `-SecondsToReboot [int]` | Seconds until the computer will reboot (default: 120) |
@@ -81,7 +81,7 @@ The `msoffice-removal-tool.ps1` script supports the following parameters:
 
 ### Standard Removal
 
-Remove Office with the default SaRA method:
+Remove Office with the default Get Help method:
 
 ```powershell
 .\msoffice-removal-tool.ps1
@@ -105,7 +105,7 @@ Skip all prompts and prevent automatic reboot:
 
 ### Using Office Setup Removal
 
-Use the Office365 setup method instead of SaRA:
+Use the Office365 setup method instead of Get Help:
 
 ```powershell
 .\msoffice-removal-tool.ps1 -UseSetupRemoval -Force
@@ -144,11 +144,12 @@ The mechanism is:
 - ✅ Applied automatically
 - ✅ Persistent across script restarts
 - ✅ Can be overridden with `-RunAgain` parameter
+- ✅ Stage 4 marks the process as complete; use `-RunAgain` to start it again
 
 ### 🔧 Removal Methods
 
-**Default Method (SaRA):**
-- Uses the [Microsoft Support and Recovery Assistant](https://docs.microsoft.com/en-us/office365/troubleshoot/administration/sara-command-line-version)
+**Default Method (Get Help):**
+- Uses the [Microsoft command-line version of Get Help](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365/admin/miscellaneous/get-help-command-line-overview), the successor to SaRA
 - Recommended for most users
 - Less intrusive than setup method
 
